@@ -1,2 +1,2 @@
 # VoiceJudge audio demo
-Open index.html after extracting the entire archive, or serve the directory with `python -m http.server 8000` and visit http://localhost:8000. For GitHub Pages, upload the directory contents to the publishing root. No build, dependencies, or external audio service required. All 44 WAVs are original, paired by basename. The logo, authors and project links come from the supplied paper. The archive checkpoint is named gspo_step_100_v17, while the paper says GRPO: confirm the mapping before publishing. No transcripts or sample-level scores were supplied. The PDF is included as provided. 
+Just a demo page.
