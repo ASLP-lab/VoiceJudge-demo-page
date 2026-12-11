@@ -498,7 +498,7 @@
         <div class="grpo-pills">
           <span class="grpo-pill"><em>832</em> GRPO wins vs. 574 Base</span>
           <span class="grpo-pill"><em>10</em> blind human raters</span>
-          <span class="grpo-pill"><em id="stat-pairs">27</em> curated comparison pairs below</span>
+          <span class="grpo-pill"><em id="stat-pairs">20</em> curated comparison pairs below</span>
         </div>
       </div>
       <div class="grpo-bars">
@@ -540,12 +540,13 @@
 
     <div class="studio-meta">
       <div class="legend" id="legend">
+        <span><i class="dot ref"></i>Reference Audio</span>
         <span><i class="dot"></i>Qwen3-TTS Base</span>
-        <span><i class="dot b"></i>Qwen3-TTS + VoiceJudge GRPO</span>
+        <span><i class="dot b"></i>Qwen3-TTS + GRPO</span>
       </div>
       <span id="count" aria-live="polite"></span>
       <span class="kbd-hints">
-        <kbd>Space</kbd> Play/Pause · <kbd>S</kbd> Switch A↔B · <kbd>Esc</kbd> Stop
+        <kbd>Space</kbd> Play/Pause · <kbd>S</kbd> Switch Base↔GRPO · <kbd>Esc</kbd> Stop
       </span>
     </div>
 
@@ -580,8 +581,6 @@
   <button class="dock-play" id="dock-play" type="button" aria-label="Play or pause"></button>
   <div class="dock-info">
     <div class="dock-top">
-      <span id="dock-num">#01</span>
-      <span>·</span>
       <span id="dock-track">Qwen3-TTS Base</span>
     </div>
     <div class="dock-text" id="dock-text"></div>
@@ -590,11 +589,11 @@
     <div class="dock-fill" id="dock-fill"></div>
   </div>
   <span class="dock-time" id="dock-time">0:00 / 0:00</span>
-  <button class="dock-btn" id="dock-switch" type="button">Switch A ↔ B</button>
+  <button class="dock-btn" id="dock-switch" type="button">Switch Base ↔ GRPO</button>
   <button class="dock-close" id="dock-close" type="button" aria-label="Stop and close">×</button>
 </aside>
 
-<script src="samples.js"></script>
+<script src="grpo_samples.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

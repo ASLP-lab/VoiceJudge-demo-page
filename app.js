@@ -15,7 +15,6 @@
 
   const dock = document.getElementById('dock');
   const dockPlay = document.getElementById('dock-play');
-  const dockNum = document.getElementById('dock-num');
   const dockTrack = document.getElementById('dock-track');
   const dockText = document.getElementById('dock-text');
   const dockBar = document.getElementById('dock-bar');
@@ -63,6 +62,41 @@
   let chainState = null;
   let cardControllers = [];
   let order = SAMPLES.map((_, i) => i);
+  let rafId = null;
+
+  // Web Audio API (real-time live spectrum/energy when served over HTTP/HTTPS; graceful fallback on file://)
+  let sharedAudioCtx = null;
+  const CAN_USE_WEBAUDIO = window.location.protocol !== 'file:' && Boolean(window.AudioContext || window.webkitAudioContext);
+
+  function getAudioCtx() {
+    if (!CAN_USE_WEBAUDIO) return null;
+    if (!sharedAudioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      sharedAudioCtx = new Ctx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  }
+
+  function attachAnalyser(tc) {
+    if (tc.analyser || tc.analyserFailed || !CAN_USE_WEBAUDIO) return;
+    try {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const src = ctx.createMediaElementSource(tc.audio);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      src.connect(analyser);
+      analyser.connect(ctx.destination);
+      tc.analyser = analyser;
+      tc.freqData = new Uint8Array(analyser.frequencyBinCount);
+    } catch {
+      tc.analyserFailed = true;
+    }
+  }
 
   const fmt = t => {
     if (!isFinite(t) || t < 0) t = 0;
@@ -73,11 +107,47 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[m]));
 
-  function drawWave(canvas, peaks, progress, hoverFrac, theme) {
+  const PALETTES = {
+    ref: {
+      top: ['#c084fc', '#f472b6'],
+      idle: 'rgba(192,132,252,0.22)',
+      hover: 'rgba(216,180,254,0.52)',
+      glow: 'rgba(232,121,249,0.55)',
+      beam: '#f5d0fe',
+      dock: '#e879f9',
+    },
+    a: {
+      top: ['#60a5fa', '#93c5fd'],
+      idle: 'rgba(148,163,184,0.24)',
+      hover: 'rgba(96,165,250,0.5)',
+      glow: 'rgba(96,165,250,0.5)',
+      beam: '#bfdbfe',
+      dock: '#93c5fd',
+    },
+    b: {
+      top: ['#2dd4bf', '#38bdf8', '#34d399'],
+      idle: 'rgba(45,212,191,0.22)',
+      hover: 'rgba(45,212,191,0.54)',
+      glow: 'rgba(45,212,191,0.62)',
+      beam: '#99f6e4',
+      dock: '#2dd4bf',
+    },
+    blind: {
+      top: ['#a78bfa', '#818cf8'],
+      idle: 'rgba(167,139,250,0.22)',
+      hover: 'rgba(167,139,250,0.52)',
+      glow: 'rgba(167,139,250,0.56)',
+      beam: '#ddd6fe',
+      dock: '#c4b5fd',
+    },
+  };
+
+  function drawWave(canvas, peaks, progress, hoverFrac, theme, isPlaying, liveFreq, nowMs) {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssH = rect.height || 78;
     const w = Math.max(260, Math.round((rect.width || 460) * dpr));
-    const h = Math.round(64 * dpr);
+    const h = Math.round(cssH * dpr);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -85,48 +155,179 @@
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, w, h);
 
+    const pal = PALETTES[theme] || PALETTES.a;
+    const midY = h * 0.56;
+    const maxUp = h * 0.44;
+    const maxDown = h * 0.30;
+
+    // Subtle acoustic horizon & grid lines
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148,163,184,0.09)';
+    ctx.lineWidth = 1 * dpr;
+    [0.25, 0.5, 0.75].forEach(r => {
+      const gx = Math.round(w * r) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(gx, 4 * dpr);
+      ctx.lineTo(gx, h - 4 * dpr);
+      ctx.stroke();
+    });
+    ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+    ctx.beginPath();
+    ctx.moveTo(0, midY);
+    ctx.lineTo(w, midY);
+    ctx.stroke();
+    ctx.restore();
+
     const n = peaks.length;
-    const gap = Math.max(1.5 * dpr, (w / n) * 0.28);
+    const gap = Math.max(1.4 * dpr, (w / n) * 0.28);
     const barW = Math.max(1.8 * dpr, (w - gap * (n - 1)) / n);
 
-    const activeColor = theme === 'b' ? '#0f766e' : theme === 'blind' ? '#7c3aed' : '#1e293b';
-    const idleColor = theme === 'b' ? 'rgba(20,184,166,0.28)' : theme === 'blind' ? 'rgba(124,58,237,0.24)' : 'rgba(100,116,139,0.28)';
-    const hoverColor = theme === 'b' ? 'rgba(15,118,110,0.55)' : theme === 'blind' ? 'rgba(124,58,237,0.5)' : 'rgba(30,41,59,0.5)';
+    // Active horizontal gradient
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    if (pal.top.length === 3) {
+      grad.addColorStop(0, pal.top[0]);
+      grad.addColorStop(0.55, pal.top[1]);
+      grad.addColorStop(1, pal.top[2]);
+    } else {
+      grad.addColorStop(0, pal.top[0]);
+      grad.addColorStop(1, pal.top[1]);
+    }
+
+    // Live audio energy (from Web Audio AnalyserNode when available)
+    let liveEnergy = 0;
+    if (isPlaying && liveFreq && liveFreq.length) {
+      let sum = 0;
+      const bins = Math.min(48, liveFreq.length);
+      for (let k = 0; k < bins; k++) sum += liveFreq[k];
+      liveEnergy = sum / (bins * 255);
+    }
+
+    const headIdx = progress * n;
+    const tSec = nowMs * 0.001;
+
+    // Subtle glowing radial energy aura around the playhead when playing
+    if (isPlaying && progress > 0 && progress < 1) {
+      const px = w * progress;
+      const curBin = Math.min(n - 1, Math.max(0, Math.floor(headIdx)));
+      const localAmp = Math.max(peaks[curBin] || 0.2, liveEnergy * 1.4);
+      const rad = (28 + localAmp * 34) * dpr;
+      const aura = ctx.createRadialGradient(px, midY, 0, px, midY, rad);
+      aura.addColorStop(0, pal.glow);
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aura;
+      ctx.fillRect(px - rad, 0, rad * 2, h);
+    }
 
     for (let i = 0; i < n; i++) {
       const frac = (i + 0.5) / n;
-      const amp = Math.pow(Math.min(1, Math.max(0.03, peaks[i])), 0.82);
-      const barH = Math.max(4 * dpr, amp * (h - 10 * dpr));
+      let amp = Math.pow(Math.min(1, Math.max(0.03, peaks[i])), 0.78);
+
+      // Dynamic motion while playing
+      if (isPlaying) {
+        const dist = Math.abs(i - headIdx);
+        const proximity = Math.exp(-(dist * dist) / 26); // bell around playhead
+        let specBoost = 0;
+        if (liveFreq && liveFreq.length) {
+          const bin = Math.min(liveFreq.length - 1, Math.floor((i / n) * 44));
+          specBoost = (liveFreq[bin] / 255) * 0.42;
+        }
+        const waveOsc = 0.5 + 0.5 * Math.sin(tSec * 12.5 - i * 0.55);
+        const microOsc = 0.5 + 0.5 * Math.cos(tSec * 19.0 + i * 0.9);
+        const livePulse = proximity * (0.18 + 0.34 * waveOsc + liveEnergy * 0.55);
+        const ambientMotion = frac <= progress
+          ? (0.04 + specBoost * 0.35 + 0.06 * microOsc) * amp
+          : 0;
+        amp = Math.min(1.06, amp * (1 + livePulse) + ambientMotion);
+      }
+
+      const upH = Math.max(3 * dpr, amp * maxUp);
+      const downH = Math.max(2 * dpr, amp * maxDown);
       const x = i * (barW + gap);
-      const y = (h - barH) / 2;
+      const r = Math.min(barW / 2, 3 * dpr);
 
-      if (frac <= progress) ctx.fillStyle = activeColor;
-      else if (hoverFrac !== null && frac <= hoverFrac) ctx.fillStyle = hoverColor;
-      else ctx.fillStyle = idleColor;
+      const isPlayed = frac <= progress;
+      const isHovered = hoverFrac !== null && frac <= hoverFrac;
 
-      const r = Math.min(barW / 2, barH / 2);
+      // Upper main bar
+      ctx.fillStyle = isPlayed ? grad : (isHovered ? pal.hover : pal.idle);
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, r);
-      else ctx.rect(x, y, barW, barH);
+      if (ctx.roundRect) ctx.roundRect(x, midY - upH, barW, upH, [r, r, 0, 0]);
+      else ctx.rect(x, midY - upH, barW, upH);
       ctx.fill();
+
+      // Mirror reflection below center axis
+      ctx.save();
+      ctx.globalAlpha = isPlayed ? 0.38 : (isHovered ? 0.24 : 0.16);
+      ctx.fillStyle = isPlayed ? grad : (isHovered ? pal.hover : pal.idle);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, midY + 1 * dpr, barW, downH, [0, 0, r, r]);
+      else ctx.rect(x, midY + 1 * dpr, barW, downH);
+      ctx.fill();
+      ctx.restore();
+
+      // Luminous peak cap on bars right near the active playhead
+      if (isPlaying && Math.abs(i - headIdx) < 4.5) {
+        const capAlpha = Math.max(0, 1 - Math.abs(i - headIdx) / 4.5);
+        ctx.save();
+        ctx.globalAlpha = capAlpha * 0.95;
+        ctx.fillStyle = pal.beam;
+        ctx.fillRect(x, midY - upH - 2 * dpr, barW, 2 * dpr);
+        ctx.restore();
+      }
     }
 
+    // Playhead laser beam
     if (progress > 0 && progress < 1) {
-      const px = Math.min(w - 2 * dpr, Math.max(0, w * progress));
-      ctx.fillStyle = theme === 'b' ? '#0f766e' : '#0c1222';
-      ctx.fillRect(px, 4 * dpr, 1.8 * dpr, h - 8 * dpr);
+      const px = Math.min(w - 2 * dpr, Math.max(1 * dpr, w * progress));
+      ctx.save();
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = (isPlaying ? 12 : 4) * dpr;
+      ctx.fillStyle = pal.beam;
+      ctx.fillRect(px - 0.9 * dpr, 4 * dpr, 1.8 * dpr, h - 8 * dpr);
+      // Glowing node dot on center axis
+      ctx.beginPath();
+      ctx.arc(px, midY, (isPlaying ? 3.8 : 2.6) * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
+
+    // Hover seek line
     if (hoverFrac !== null) {
-      ctx.fillStyle = 'rgba(12,18,34,0.35)';
-      ctx.fillRect(w * hoverFrac, 2 * dpr, 1 * dpr, h - 4 * dpr);
+      ctx.fillStyle = 'rgba(248,250,252,0.45)';
+      ctx.fillRect(w * hoverFrac, 3 * dpr, 1 * dpr, h - 6 * dpr);
+    }
+  }
+
+  function startAnimLoop() {
+    if (rafId !== null) return;
+    const tick = now => {
+      if (!activeController || activeController.audio.paused) {
+        rafId = null;
+        return;
+      }
+      if (activeController.analyser && activeController.freqData) {
+        activeController.analyser.getByteFrequencyData(activeController.freqData);
+      }
+      activeController.redraw(now);
+      updateDock();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function stopAnimLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
     }
   }
 
   function stopAll(hideDock = true) {
     chainState = null;
+    stopAnimLoop();
     cardControllers.forEach(cc => {
       cc.setCompareRunning(false);
-      cc.tracks.forEach(tc => tc.stop());
+      cc.allTracks().forEach(tc => tc.stop());
     });
     activeController = null;
     if (hideDock) dock.classList.remove('show');
@@ -139,16 +340,236 @@
     }
     const tc = activeController;
     const cc = tc.cardCtrl;
+    const pal = PALETTES[tc.getTheme()] || PALETTES.a;
     dock.classList.add('show');
     dockPlay.innerHTML = tc.audio.paused ? ICON_PLAY : ICON_PAUSE;
-    dockNum.textContent = `#${String(cc.displayIndex).padStart(2, '0')}`;
     dockTrack.textContent = tc.getDisplayName();
-    dockTrack.style.color = tc.getTheme() === 'b' ? '#2dd4bf' : tc.getTheme() === 'blind' ? '#c4b5fd' : '#e2e8f0';
+    dockTrack.style.color = pal.dock;
     dockText.textContent = cc.sample.text;
     const dur = tc.audio.duration || tc.data.duration;
     const frac = dur ? Math.min(1, tc.audio.currentTime / dur) : 0;
     dockFill.style.width = `${(frac * 100).toFixed(2)}%`;
     dockTime.textContent = `${fmt(tc.audio.currentTime)} / ${fmt(dur)}`;
+    dockSwitch.style.display = tc.isRef ? 'none' : '';
+  }
+
+  function createTrackController(cc, data, kind, origIdx) {
+    const isRef = kind === 'ref';
+    const box = document.createElement('div');
+    box.className = 'track';
+    const dlName = isRef ? 'reference.wav' : (origIdx === 1 ? 'grpo.wav' : 'base.wav');
+    box.innerHTML = `
+      <div class="track-top">
+        <div class="track-label">
+          <span class="track-tag"></span>
+          <span class="track-name"></span>
+          <span class="live-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        </div>
+        <span class="dur-badge">${data.duration.toFixed(1)}s</span>
+      </div>
+      <div class="wave-box">
+        <canvas class="wave" aria-label="Dynamic audio waveform"></canvas>
+        <div class="wave-tip">0:00</div>
+      </div>
+      <div class="controls">
+        <button class="play" type="button" aria-label="Play audio">${ICON_PLAY}</button>
+        <span class="time">0:00 / ${fmt(data.duration)}</span>
+        <div class="progress-rail" role="slider" aria-label="Seek audio">
+          <div class="progress-fill"></div>
+        </div>
+        <a class="download" href="${esc(data.url)}" download="${dlName}" title="Download WAV">↓ WAV</a>
+      </div>
+      <div class="status" aria-live="polite"></div>
+    `;
+
+    const audio = new Audio();
+    audio.preload = 'none';
+    audio.src = data.url;
+
+    const canvas = box.querySelector('.wave');
+    const tip = box.querySelector('.wave-tip');
+    const playBtn = box.querySelector('.play');
+    const timeEl = box.querySelector('.time');
+    const rail = box.querySelector('.progress-rail');
+    const fill = box.querySelector('.progress-fill');
+    const statusEl = box.querySelector('.status');
+    const tagEl = box.querySelector('.track-tag');
+    const nameEl = box.querySelector('.track-name');
+
+    let hoverFrac = null;
+    let pendingFrac = null;
+
+    const tc = {
+      isRef,
+      origIdx,
+      slotPos: origIdx,
+      data,
+      el: box,
+      audio,
+      cardCtrl: cc,
+      analyser: null,
+      freqData: null,
+      analyserFailed: false,
+      getTheme() {
+        if (isRef) return 'ref';
+        if (blindMode && !cc.revealed) return 'blind';
+        return origIdx === 1 ? 'b' : 'a';
+      },
+      getDisplayName() {
+        if (isRef) return 'Reference Audio';
+        if (blindMode && !cc.revealed) return `Candidate ${tc.slotPos + 1}`;
+        return origIdx === 1 ? 'Qwen3-TTS + GRPO' : 'Qwen3-TTS Base';
+      },
+      applyVisualMode() {
+        const theme = tc.getTheme();
+        box.classList.remove('role-ref', 'role-a', 'role-b', 'blind-track');
+        if (theme === 'ref') {
+          box.classList.add('role-ref');
+          tagEl.textContent = 'REF';
+          nameEl.textContent = 'Reference Audio';
+        } else if (theme === 'blind') {
+          box.classList.add('blind-track');
+          tagEl.textContent = `C${tc.slotPos + 1}`;
+          nameEl.textContent = `Candidate ${tc.slotPos + 1}`;
+        } else if (origIdx === 1) {
+          box.classList.add('role-b');
+          tagEl.textContent = 'GRPO';
+          nameEl.textContent = 'Qwen3-TTS + GRPO';
+        } else {
+          box.classList.add('role-a');
+          tagEl.textContent = 'BASE';
+          nameEl.textContent = 'Qwen3-TTS Base';
+        }
+        tc.redraw(performance.now());
+        if (activeController === tc) updateDock();
+      },
+      redraw(nowMs = performance.now()) {
+        const dur = audio.duration || data.duration;
+        const frac = dur ? Math.min(1, audio.currentTime / dur) : 0;
+        const playing = !audio.paused && activeController === tc;
+        drawWave(canvas, data.peaks, frac, hoverFrac, tc.getTheme(), playing, tc.freqData, nowMs);
+        fill.style.width = `${(frac * 100).toFixed(2)}%`;
+        timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(dur)}`;
+      },
+      async play(fromStart = false) {
+        if (activeController && activeController !== tc) {
+          activeController.pause();
+        }
+        if (fromStart && audio.readyState) audio.currentTime = 0;
+        activeController = tc;
+        audio.playbackRate = playbackRate;
+        attachAnalyser(tc);
+        playBtn.classList.add('loading');
+        statusEl.textContent = '';
+        try {
+          await audio.play();
+          startAnimLoop();
+        } catch {
+          playBtn.classList.remove('loading');
+          statusEl.textContent = 'Unable to play audio. Try downloading the WAV.';
+        }
+      },
+      pause() {
+        audio.pause();
+        if (activeController === tc) stopAnimLoop();
+      },
+      stop() {
+        audio.pause();
+        if (audio.readyState) audio.currentTime = 0;
+        box.classList.remove('playing');
+        cc.card.classList.remove('active-card');
+        playBtn.classList.remove('loading');
+        playBtn.innerHTML = ICON_PLAY;
+        tc.redraw(performance.now());
+      },
+      seek(frac) {
+        frac = Math.max(0, Math.min(1, frac));
+        if (audio.readyState) audio.currentTime = frac * (audio.duration || data.duration);
+        else { pendingFrac = frac; audio.load(); }
+        fill.style.width = `${(frac * 100).toFixed(2)}%`;
+        timeEl.textContent = `${fmt(frac * data.duration)} / ${fmt(data.duration)}`;
+        drawWave(canvas, data.peaks, frac, hoverFrac, tc.getTheme(), !audio.paused, tc.freqData, performance.now());
+        if (activeController === tc) updateDock();
+      }
+    };
+
+    audio.addEventListener('loadedmetadata', () => {
+      if (pendingFrac !== null) {
+        audio.currentTime = pendingFrac * audio.duration;
+        pendingFrac = null;
+      }
+      tc.redraw(performance.now());
+    });
+    audio.addEventListener('playing', () => {
+      playBtn.classList.remove('loading');
+      playBtn.innerHTML = ICON_PAUSE;
+      box.classList.add('playing');
+      cardControllers.forEach(x => x.card.classList.toggle('active-card', x === cc));
+      startAnimLoop();
+      updateDock();
+    });
+    audio.addEventListener('pause', () => {
+      playBtn.classList.remove('loading');
+      playBtn.innerHTML = ICON_PLAY;
+      box.classList.remove('playing');
+      tc.redraw(performance.now());
+      if (activeController === tc) {
+        stopAnimLoop();
+        updateDock();
+      }
+    });
+    audio.addEventListener('ended', () => {
+      audio.currentTime = 0;
+      box.classList.remove('playing');
+      playBtn.innerHTML = ICON_PLAY;
+      tc.redraw(performance.now());
+      if (chainState && chainState.cardCtrl === cc && chainState.nextSlot !== null) {
+        const nextTc = cc.tracks.find(t => t.slotPos === chainState.nextSlot);
+        chainState.nextSlot = null;
+        if (nextTc) { nextTc.play(true); return; }
+      }
+      if (chainState && chainState.cardCtrl === cc) {
+        chainState = null;
+        cc.setCompareRunning(false);
+      }
+      if (activeController === tc) {
+        stopAnimLoop();
+        updateDock();
+      }
+    });
+
+    playBtn.onclick = () => {
+      chainState = null;
+      cardControllers.forEach(x => x.setCompareRunning(false));
+      if (!audio.paused) tc.pause();
+      else tc.play();
+    };
+
+    canvas.onmousemove = e => {
+      const r = canvas.getBoundingClientRect();
+      hoverFrac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      tip.style.left = `${(hoverFrac * 100).toFixed(2)}%`;
+      tip.textContent = fmt(hoverFrac * (audio.duration || data.duration));
+      tip.classList.add('visible');
+      tc.redraw(performance.now());
+    };
+    canvas.onmouseleave = () => {
+      hoverFrac = null;
+      tip.classList.remove('visible');
+      tc.redraw(performance.now());
+    };
+    canvas.onclick = e => {
+      const r = canvas.getBoundingClientRect();
+      const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      tc.seek(f);
+      if (audio.paused) tc.play();
+    };
+    rail.onclick = e => {
+      const r = rail.getBoundingClientRect();
+      tc.seek((e.clientX - r.left) / r.width);
+    };
+
+    return tc;
   }
 
   function buildGallery() {
@@ -156,9 +577,9 @@
     gallery.innerHTML = '';
     cardControllers = [];
 
-    order.forEach((sampleIdx, pos) => {
+    order.forEach(sampleIdx => {
       const sample = SAMPLES[sampleIdx];
-      const displayIndex = pos + 1;
+      const isLong = sample.text.length > 160;
       const card = document.createElement('article');
       card.className = 'sample';
       card.dataset.text = sample.text.toLowerCase();
@@ -166,35 +587,53 @@
       card.innerHTML = `
         <div class="sample-head">
           <div class="head-left">
-            <span class="num-pill">#${String(displayIndex).padStart(2, '0')}</span>
-            <div class="transcript">${esc(sample.text)}</div>
+            <span class="transcript-label">Target Text</span>
+            <div class="transcript ${isLong ? 'collapsed' : ''}">${esc(sample.text)}</div>
+            ${isLong ? '<button class="expand-btn" type="button">Expand full text ↓</button>' : ''}
           </div>
           <div class="head-actions">
             <button class="reveal-btn" type="button">Reveal</button>
-            <button class="compare-btn" type="button" title="Play left track then automatically play right track">Compare A → B</button>
+            <button class="compare-btn" type="button" title="Play Base then automatically play GRPO">Compare Base → GRPO</button>
           </div>
         </div>
+        <div class="ref-strip"></div>
         <div class="pair"></div>
       `;
       gallery.append(card);
 
+      const refStripEl = card.querySelector('.ref-strip');
       const pairEl = card.querySelector('.pair');
       const compareBtn = card.querySelector('.compare-btn');
       const revealBtn = card.querySelector('.reveal-btn');
+      const expandBtn = card.querySelector('.expand-btn');
+      const transcriptEl = card.querySelector('.transcript');
+
+      if (expandBtn) {
+        expandBtn.onclick = () => {
+          const collapsed = transcriptEl.classList.toggle('collapsed');
+          expandBtn.textContent = collapsed ? 'Expand full text ↓' : 'Collapse ↑';
+        };
+      }
 
       const cc = {
         sample,
-        displayIndex,
         card,
         swapped: Math.random() < 0.5,
         revealed: false,
+        refTrack: null,
         tracks: [],
+        allTracks() {
+          return cc.refTrack ? [cc.refTrack, ...cc.tracks] : cc.tracks;
+        },
         setCompareRunning(on) {
           compareBtn.classList.toggle('running', on);
-          compareBtn.textContent = on ? 'Comparing…' : (blindMode && !cc.revealed ? 'Compare 1 → 2' : 'Compare A → B');
+          compareBtn.textContent = on
+            ? 'Comparing…'
+            : (blindMode && !cc.revealed ? 'Compare 1 → 2' : 'Compare Base → GRPO');
         },
         refreshMode() {
           card.classList.toggle('revealed', cc.revealed);
+          if (cc.refTrack) cc.refTrack.applyVisualMode();
           const slotOrder = (blindMode && !cc.revealed && cc.swapped) ? [1, 0] : [0, 1];
           slotOrder.forEach((origIdx, slotPos) => {
             const tc = cc.tracks.find(t => t.origIdx === origIdx);
@@ -206,198 +645,19 @@
         }
       };
 
+      // Reference audio track
+      if (sample.ref) {
+        const refTc = createTrackController(cc, sample.ref, 'ref', -1);
+        refStripEl.append(refTc.el);
+        cc.refTrack = refTc;
+      } else {
+        refStripEl.style.display = 'none';
+      }
+
+      // Base & GRPO comparison tracks
       [0, 1].forEach(origIdx => {
-        const data = sample.tracks[origIdx];
-        const box = document.createElement('div');
-        box.className = 'track';
-        box.innerHTML = `
-          <div class="track-top">
-            <div class="track-label">
-              <span class="track-tag"></span>
-              <span class="track-name"></span>
-              <span class="live-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-            </div>
-            <span class="dur-badge">${data.duration.toFixed(1)}s</span>
-          </div>
-          <div class="wave-box">
-            <canvas class="wave" aria-label="Audio waveform"></canvas>
-            <div class="wave-tip">0:00</div>
-          </div>
-          <div class="controls">
-            <button class="play" type="button" aria-label="Play audio">${ICON_PLAY}</button>
-            <span class="time">0:00 / ${fmt(data.duration)}</span>
-            <div class="progress-rail" role="slider" aria-label="Seek audio">
-              <div class="progress-fill"></div>
-            </div>
-            <a class="download" href="${esc(data.url)}" download="${origIdx ? 'qwen3tts_grpo' : 'qwen3tts_base'}_${String(displayIndex).padStart(2, '0')}.wav" title="Download 24 kHz WAV">↓ WAV</a>
-          </div>
-          <div class="status" aria-live="polite"></div>
-        `;
-        pairEl.append(box);
-
-        const audio = new Audio();
-        audio.preload = 'none';
-        audio.src = data.url;
-
-        const canvas = box.querySelector('.wave');
-        const tip = box.querySelector('.wave-tip');
-        const playBtn = box.querySelector('.play');
-        const timeEl = box.querySelector('.time');
-        const rail = box.querySelector('.progress-rail');
-        const fill = box.querySelector('.progress-fill');
-        const statusEl = box.querySelector('.status');
-        const tagEl = box.querySelector('.track-tag');
-        const nameEl = box.querySelector('.track-name');
-
-        let hoverFrac = null;
-        let pendingFrac = null;
-
-        const tc = {
-          origIdx,
-          slotPos: origIdx,
-          data,
-          el: box,
-          audio,
-          cardCtrl: cc,
-          getTheme() {
-            if (blindMode && !cc.revealed) return 'blind';
-            return origIdx === 1 ? 'b' : 'a';
-          },
-          getDisplayName() {
-            if (blindMode && !cc.revealed) return `Track ${tc.slotPos + 1}`;
-            return origIdx === 1 ? 'Qwen3-TTS + VoiceJudge GRPO' : 'Qwen3-TTS Base';
-          },
-          applyVisualMode() {
-            const theme = tc.getTheme();
-            box.classList.remove('role-a', 'role-b', 'blind-track');
-            box.classList.add(theme === 'b' ? 'role-b' : theme === 'blind' ? 'blind-track' : 'role-a');
-            if (theme === 'blind') {
-              tagEl.textContent = String(tc.slotPos + 1);
-              nameEl.textContent = `Track ${tc.slotPos + 1}`;
-            } else if (origIdx === 1) {
-              tagEl.textContent = 'B';
-              nameEl.textContent = 'Qwen3-TTS + VoiceJudge GRPO';
-            } else {
-              tagEl.textContent = 'A';
-              nameEl.textContent = 'Qwen3-TTS Base';
-            }
-            tc.redraw();
-            if (activeController === tc) updateDock();
-          },
-          redraw() {
-            const dur = audio.duration || data.duration;
-            const frac = dur ? Math.min(1, audio.currentTime / dur) : 0;
-            drawWave(canvas, data.peaks, frac, hoverFrac, tc.getTheme());
-            fill.style.width = `${(frac * 100).toFixed(2)}%`;
-            timeEl.textContent = `${fmt(audio.currentTime)} / ${fmt(dur)}`;
-          },
-          async play(fromStart = false) {
-            if (activeController && activeController !== tc) {
-              activeController.pause();
-            }
-            if (fromStart && audio.readyState) audio.currentTime = 0;
-            activeController = tc;
-            audio.playbackRate = playbackRate;
-            playBtn.classList.add('loading');
-            statusEl.textContent = '';
-            try {
-              await audio.play();
-            } catch {
-              playBtn.classList.remove('loading');
-              statusEl.textContent = 'Unable to play audio. Try downloading the WAV.';
-            }
-          },
-          pause() { audio.pause(); },
-          stop() {
-            audio.pause();
-            if (audio.readyState) audio.currentTime = 0;
-            box.classList.remove('playing');
-            card.classList.remove('active-card');
-            playBtn.classList.remove('loading');
-            playBtn.innerHTML = ICON_PLAY;
-            tc.redraw();
-          },
-          seek(frac) {
-            frac = Math.max(0, Math.min(1, frac));
-            if (audio.readyState) audio.currentTime = frac * (audio.duration || data.duration);
-            else { pendingFrac = frac; audio.load(); }
-            fill.style.width = `${(frac * 100).toFixed(2)}%`;
-            timeEl.textContent = `${fmt(frac * data.duration)} / ${fmt(data.duration)}`;
-            drawWave(canvas, data.peaks, frac, hoverFrac, tc.getTheme());
-            if (activeController === tc) updateDock();
-          }
-        };
-
-        audio.addEventListener('loadedmetadata', () => {
-          if (pendingFrac !== null) {
-            audio.currentTime = pendingFrac * audio.duration;
-            pendingFrac = null;
-          }
-          tc.redraw();
-        });
-        audio.addEventListener('playing', () => {
-          playBtn.classList.remove('loading');
-          playBtn.innerHTML = ICON_PAUSE;
-          box.classList.add('playing');
-          cardControllers.forEach(x => x.card.classList.toggle('active-card', x === cc));
-          updateDock();
-        });
-        audio.addEventListener('pause', () => {
-          playBtn.classList.remove('loading');
-          playBtn.innerHTML = ICON_PLAY;
-          box.classList.remove('playing');
-          if (activeController === tc) updateDock();
-        });
-        audio.addEventListener('timeupdate', () => {
-          tc.redraw();
-          if (activeController === tc) updateDock();
-        });
-        audio.addEventListener('ended', () => {
-          audio.currentTime = 0;
-          tc.redraw();
-          if (chainState && chainState.cardCtrl === cc && chainState.nextSlot !== null) {
-            const nextTc = cc.tracks.find(t => t.slotPos === chainState.nextSlot);
-            chainState.nextSlot = null;
-            if (nextTc) { nextTc.play(true); return; }
-          }
-          if (chainState && chainState.cardCtrl === cc) {
-            chainState = null;
-            cc.setCompareRunning(false);
-          }
-          if (activeController === tc) updateDock();
-        });
-
-        playBtn.onclick = () => {
-          chainState = null;
-          cardControllers.forEach(x => x.setCompareRunning(false));
-          if (!audio.paused) tc.pause();
-          else tc.play();
-        };
-
-        canvas.onmousemove = e => {
-          const r = canvas.getBoundingClientRect();
-          hoverFrac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-          tip.style.left = `${(hoverFrac * 100).toFixed(2)}%`;
-          tip.textContent = fmt(hoverFrac * (audio.duration || data.duration));
-          tip.classList.add('visible');
-          tc.redraw();
-        };
-        canvas.onmouseleave = () => {
-          hoverFrac = null;
-          tip.classList.remove('visible');
-          tc.redraw();
-        };
-        canvas.onclick = e => {
-          const r = canvas.getBoundingClientRect();
-          const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-          tc.seek(f);
-          if (audio.paused) tc.play();
-        };
-        rail.onclick = e => {
-          const r = rail.getBoundingClientRect();
-          tc.seek((e.clientX - r.left) / r.width);
-        };
-
+        const tc = createTrackController(cc, sample.tracks[origIdx], 'pair', origIdx);
+        pairEl.append(tc.el);
         cc.tracks.push(tc);
       });
 
@@ -431,7 +691,7 @@
       cc.card.classList.toggle('hidden', !match);
       if (match) shown++;
     });
-    countEl.textContent = `Showing ${shown} of ${SAMPLES.length} matched pairs`;
+    countEl.textContent = `Showing ${shown} of ${SAMPLES.length} matched cases`;
     emptyEl.classList.toggle('show', shown === 0);
   }
 
@@ -442,7 +702,7 @@
     btn.onclick = () => {
       playbackRate = parseFloat(btn.dataset.rate);
       document.querySelectorAll('#speed-seg button').forEach(b => b.classList.toggle('active', b === btn));
-      cardControllers.forEach(cc => cc.tracks.forEach(tc => { tc.audio.playbackRate = playbackRate; }));
+      cardControllers.forEach(cc => cc.allTracks().forEach(tc => { tc.audio.playbackRate = playbackRate; }));
     };
   });
 
@@ -453,8 +713,8 @@
     blindToggle.setAttribute('aria-pressed', String(blindMode));
     blindToggle.textContent = blindMode ? 'Blind A/B: ON' : 'Blind A/B';
     legendEl.innerHTML = blindMode
-      ? '<span><i class="dot" style="background:var(--violet)"></i>Tracks randomized — click Reveal on any card</span>'
-      : '<span><i class="dot"></i>Qwen3-TTS Base</span><span><i class="dot b"></i>Qwen3-TTS + VoiceJudge GRPO</span>';
+      ? '<span><i class="dot ref"></i>Reference Audio</span><span><i class="dot" style="background:var(--violet)"></i>Candidates randomized — click Reveal on any card</span>'
+      : '<span><i class="dot ref"></i>Reference Audio</span><span><i class="dot"></i>Qwen3-TTS Base</span><span><i class="dot b"></i>Qwen3-TTS + GRPO</span>';
     cardControllers.forEach(cc => {
       cc.revealed = false;
       if (blindMode) cc.swapped = Math.random() < 0.5;
@@ -477,7 +737,7 @@
     else activeController.pause();
   };
   dockSwitch.onclick = () => {
-    if (!activeController) return;
+    if (!activeController || activeController.isRef) return;
     const cc = activeController.cardCtrl;
     const other = cc.tracks.find(t => t !== activeController);
     if (other) {
@@ -502,7 +762,7 @@
       else activeController.pause();
     } else if (e.key === 'Escape') {
       stopAll(true);
-    } else if ((e.key === 's' || e.key === 'S') && activeController) {
+    } else if ((e.key === 's' || e.key === 'S') && activeController && !activeController.isRef) {
       e.preventDefault();
       dockSwitch.click();
     }
@@ -512,7 +772,7 @@
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-      cardControllers.forEach(cc => cc.tracks.forEach(tc => tc.redraw()));
+      cardControllers.forEach(cc => cc.allTracks().forEach(tc => tc.redraw(performance.now())));
     }, 120);
   });
 
