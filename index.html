@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fafaf7">
+<title>VoiceJudge — Human-Aligned Reward Models for Speech Evaluation &amp; Post-Training</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="bg-wash" aria-hidden="true"></div>
+<div class="scroll-bar" id="scroll-bar" aria-hidden="true"></div>
+
+<header>
+  <div class="nav-inner">
+    <a class="brand" href="#">
+      <span class="brand-mark" aria-hidden="true">VJ</span>
+      Voice<span>Judge</span>
+    </a>
+    <nav>
+      <a href="#highlights">Highlights</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#dimensions">9 Dimensions</a>
+      <a href="#demo">GRPO Audio Demo</a>
+      <a class="nav-cta" href="paper.pdf" target="_blank" rel="noopener">Read Paper ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- Hero -->
+  <section class="hero">
+    <div>
+      <div class="kicker"><span class="kicker-dot" aria-hidden="true"></span>Research Paper &amp; Audio Studio · ASLP@NPU</div>
+      <h1>Beyond words &amp; timbre — <em>judge how speech truly sounds.</em></h1>
+      <p class="hero-lead">VoiceJudge: Human-Aligned Reward Models for Multidimensional Speech Evaluation and Post-Training</p>
+      <p class="hero-sub">An utterance can get every word and speaker voice right, yet still sound unnatural. VoiceJudge trains lightweight, <strong>audio-only</strong> scalar reward models (only <strong>1.78M</strong> trainable parameters) across <strong>9 perceptual dimensions</strong> from <strong>90,667</strong> human-annotated Chinese speech pairs — beating large Audio LLMs with <strong>100% order invariance</strong> and guiding <strong>Qwen3-TTS GRPO</strong> post-training to <strong>59.2%</strong> human preference.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="#demo">Listen to Qwen3-TTS GRPO Demos ↓</a>
+        <a class="btn" href="paper.pdf" target="_blank" rel="noopener">Paper PDF ↗</a>
+        <a class="btn" href="https://github.com/ASLP-lab/VoiceJudge" target="_blank" rel="noopener">GitHub Code ↗</a>
+        <a class="btn" href="https://huggingface.co/collections/ASLP-lab/voicejudge" target="_blank" rel="noopener">HuggingFace Models ↗</a>
+      </div>
+    </div>
+    <div class="hero-card">
+      <img src="logo.png" alt="VoiceJudge project logo">
+      <div class="hero-card-foot">
+        <span>VoiceJudge · Multidimensional Speech RM</span>
+        <span class="eq-mini" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Authors (synced with updated paper, without removed authors) -->
+  <section class="authors-card" aria-label="Authors and Affiliations">
+    <div class="authors-names">
+      Jingbin Hu<sup>1,*</sup>, Wenkang Hou<sup>1,*</sup>, Jianguo Zheng<sup>1,*</sup>,
+      Haoyu Zhang<sup>1</sup>, Qirui Zhan<sup>1</sup>, Xiaming Ren<sup>1</sup>, Zihang Yang<sup>1</sup>, Shengming Ling<sup>1</sup>,
+      Bengu Wu<sup>2</sup>, Guirong Chang<sup>2</sup>, Yingying Sun<sup>2</sup>,
+      Yunxiang Chen<sup>3</sup>, Houdun Liu<sup>3</sup>, Su Feng<sup>3</sup>,
+      Liumeng Xue<sup>4,5,†</sup>, Lei Xie<sup>1,†</sup>
+    </div>
+    <div class="affils">
+      <span><sup>1</sup>ASLP@NPU, Northwestern Polytechnical University</span>
+      <span><sup>2</sup>Yutu Zhineng</span>
+      <span><sup>3</sup>Shenzhen Pimei Technology Co., Ltd.</span>
+      <span><sup>4,5</sup>Nanjing University (Nanjing &amp; Suzhou)</span>
+      <span>* Equal contribution · † Corresponding authors</span>
+    </div>
+  </section>
+
+  <!-- Hero KPI Bento -->
+  <section class="kpi-grid" aria-label="Key Numbers">
+    <div class="kpi featured">
+      <span class="kpi-tag">Deterministic Stability</span>
+      <strong class="kpi-val">100%</strong>
+      <span class="kpi-label">AB ↔ BA input-order consistency on 158 external pairs (vs. 45.6% for SpeechJudge-GRM)</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-tag">Ultra-Lightweight</span>
+      <strong class="kpi-val">1.78M</strong>
+      <span class="kpi-label">Trainable parameters per audio-only head on frozen HuBERT — outperforming 8B–30B+ judges</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-tag">Preference Scale</span>
+      <strong class="kpi-val">90,667</strong>
+      <span class="kpi-label">Unique Chinese audio pairs across 6 TTS systems, 360 curated refs &amp; 50 screened raters</span>
+    </div>
+    <div class="kpi">
+      <span class="kpi-tag">GRPO on Qwen3-TTS</span>
+      <strong class="kpi-val">59.2%</strong>
+      <span class="kpi-label">Mean listener win rate across 10 raters (reaching 70.5% on long-form narrative dialogue)</span>
+    </div>
+  </section>
+
+  <!-- Interactive Dark Spotlight: Paper Highlights -->
+  <section class="sec" id="highlights">
+    <div class="spotlight">
+      <div class="spot-top">
+        <div>
+          <div class="sec-eyebrow">Key Findings · Benchmark &amp; Post-Training</div>
+          <h2>Why VoiceJudge stands out</h2>
+          <p class="sec-desc">Explore four standout empirical results from the paper — from beating frontier audio LLMs with zero position bias to disentangling expressiveness from naturalness.</p>
+        </div>
+        <div class="spot-tabs" role="tablist" aria-label="Highlight tabs">
+          <button class="spot-tab active" type="button" role="tab" aria-selected="true" data-panel="panel-ext">vs. Audio LLMs</button>
+          <button class="spot-tab" type="button" role="tab" aria-selected="false" data-panel="panel-probes">Acoustic Probes</button>
+          <button class="spot-tab" type="button" role="tab" aria-selected="false" data-panel="panel-emotion">Dimension Decoupling</button>
+          <button class="spot-tab" type="button" role="tab" aria-selected="false" data-panel="panel-rl">Post-Training Gains</button>
+        </div>
+      </div>
+
+      <!-- Panel 1: External Benchmark -->
+      <div class="spot-panel active" id="panel-ext">
+        <div class="chart-card">
+          <div class="chart-title">
+            <h3>External Naturalness Benchmark (158 Pairs)</h3>
+            <span>Strict Accuracy (%) · MOSS-TTS v1.5 &amp; IndexTTS2</span>
+          </div>
+          <div class="bar-list">
+            <div class="bar-row top">
+              <span class="bar-name">VoiceJudge (Audio-only, 1.78M)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:99%"></div></div>
+              <span class="bar-val">59.49%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">SpeechJudge-GRM (w/ text)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:95.8%"></div></div>
+              <span class="bar-val">57.59%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">Gemini 3.1 Pro Preview</span>
+              <div class="bar-track"><div class="bar-fill" style="width:93.7%"></div></div>
+              <span class="bar-val">56.33%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">MOSS-Audio-8B-Thinking</span>
+              <div class="bar-track"><div class="bar-fill" style="width:91.6%"></div></div>
+              <span class="bar-val">55.06%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">SpeechJudge-GRM (no text)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:88.5%"></div></div>
+              <span class="bar-val">53.16%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">Qwen3.8-Omni-Flash</span>
+              <div class="bar-track"><div class="bar-fill" style="width:84.3%"></div></div>
+              <span class="bar-val">50.63%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">Qwen3.5-Omni-Flash</span>
+              <div class="bar-track"><div class="bar-fill" style="width:30.6%"></div></div>
+              <span class="bar-val">18.35%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">Qwen3-Omni-30B-A3B</span>
+              <div class="bar-track"><div class="bar-fill" style="width:23.2%"></div></div>
+              <span class="bar-val">13.92%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">FireRedAudio</span>
+              <div class="bar-track"><div class="bar-fill" style="width:7.4%"></div></div>
+              <span class="bar-val">4.43%</span>
+            </div>
+          </div>
+        </div>
+        <div class="insight-stack">
+          <div class="insight-box hi">
+            <h4>Zero Position Bias · AB ↔ BA Swap</h4>
+            <div class="big-stat">158 / 158</div>
+            <p>VoiceJudge scores each waveform independently and deterministically, selecting the exact same utterance on <strong>100%</strong> of reversed input orders (59.49% under both AB and BA) with <strong>0 ties</strong>.</p>
+            <span class="vs-chip">Balanced: 59.21% Inter · 59.76% Intra</span>
+          </div>
+          <div class="insight-box">
+            <h4>Generative Judge Instability</h4>
+            <div class="big-stat warn">45.57%</div>
+            <p>SpeechJudge-GRM flips its choice on <strong>86 of 158 pairs</strong> when swapped, picking the second position B in <strong>72.15%</strong> of judgments — rising to <strong>91.14%</strong> when target text is removed.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel 2: Controlled Acoustic Probes -->
+      <div class="spot-panel" id="panel-probes">
+        <div class="chart-card">
+          <div class="chart-title">
+            <h3>Controlled Acoustic &amp; Emotion Probes (300 Pairs Each)</h3>
+            <span>Pseudo-label Agreement (0–100) · VoiceJudge vs. SpeechJudge-GRM</span>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Clipping (20% / 35% active segment)</span><small>+51.33 pts</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">VoiceJudge</span><div class="mini-track"><div class="mini-fill vj" style="width:99.33%"></div></div><span class="mini-num">99.33</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">GRM (14.5% cons.)</span><div class="mini-track"><div class="mini-fill other" style="width:48%"></div></div><span class="mini-num">48.00</span></div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Strong Emotion (Expressiveness RM)</span><small>+0.67 pts</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">VoiceJudge</span><div class="mini-track"><div class="mini-fill vj" style="width:98%"></div></div><span class="mini-num">98.00</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">GRM (94.0% cons.)</span><div class="mini-track"><div class="mini-fill other" style="width:97.33%"></div></div><span class="mini-num">97.33</span></div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Speech-Rate Variation (atempo)</span><small>+23.67 pts</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">VoiceJudge</span><div class="mini-track"><div class="mini-fill vj" style="width:97%"></div></div><span class="mini-num">97.00</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">GRM (45.5% cons.)</span><div class="mini-track"><div class="mini-fill other" style="width:73.33%"></div></div><span class="mini-num">73.33</span></div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Shortened Internal Pauses (20–50 ms)</span><small>+14.67 pts</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">VoiceJudge</span><div class="mini-track"><div class="mini-fill vj" style="width:83.67%"></div></div><span class="mini-num">83.67</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">GRM (29.7% cons.)</span><div class="mini-track"><div class="mini-fill other" style="width:69%"></div></div><span class="mini-num">69.00</span></div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Localized Noise (24 dB hiss, 250–500 ms)</span><small>+30.67 pts</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">VoiceJudge</span><div class="mini-track"><div class="mini-fill vj" style="width:80%"></div></div><span class="mini-num">80.00</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">GRM (15.1% cons.)</span><div class="mini-track"><div class="mini-fill other" style="width:49.33%"></div></div><span class="mini-num">49.33</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="insight-stack">
+          <div class="insight-box hi">
+            <h4>Fine-Grained Acoustic Sensitivity</h4>
+            <div class="big-stat">+51.3 pts</div>
+            <p>On clipping and localized hiss probes, VoiceJudge cleanly detects subtle acoustic defects (<strong>99.33</strong> &amp; <strong>80.00</strong>), while SpeechJudge-GRM hovers near random chance (<strong>48.00</strong> &amp; <strong>49.33</strong>).</p>
+          </div>
+          <div class="insight-box">
+            <h4>Consistent Across Unseen Speakers</h4>
+            <p>All 1,500 probe pairs are constructed from 300 unseen texts and 20 unseen + 10 seen speakers via VoxCPM2 and IndexTTS2 — verifying out-of-domain acoustic sensitivity.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel 3: Dimension Decoupling -->
+      <div class="spot-panel" id="panel-emotion">
+        <div class="chart-card">
+          <div class="chart-title">
+            <h3>Expressiveness vs. Naturalness on Emotional Intensity</h3>
+            <span>% Choosing Higher-Intensity Rendition · IndexTTS2</span>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>1,000 Happiness Intensity Pairs (Ord. → 0.4 → 0.6 → 0.8 → 1.0)</span><small>Overall</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">Expressiveness</span><div class="mini-track"><div class="mini-fill vj" style="width:97.9%"></div></div><span class="mini-num">97.90%</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">Naturalness</span><div class="mini-track"><div class="mini-fill coral" style="width:14.8%"></div></div><span class="mini-num">14.80%</span></div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Strong Happiness (Intensity 1.0 vs. Ordinary)</span><small>100 pairs</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">Expressiveness</span><div class="mini-track"><div class="mini-fill vj" style="width:100%"></div></div><span class="mini-num">100.0%</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">Naturalness</span><div class="mini-track"><div class="mini-fill coral" style="width:6%"></div></div><span class="mini-num">6.00%</span></div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Strong Anger (Intensity 1.0 vs. Ordinary)</span><small>100 pairs</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">Expressiveness</span><div class="mini-track"><div class="mini-fill vj" style="width:99%"></div></div><span class="mini-num">99.00%</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">Naturalness</span><div class="mini-track"><div class="mini-fill coral" style="width:1%"></div></div><span class="mini-num">0.00%</span></div>
+            </div>
+          </div>
+          <div class="dual-row">
+            <div class="dual-head"><span>Strong Sadness (Intensity 1.0 vs. Ordinary)</span><small>100 pairs</small></div>
+            <div class="dual-bars">
+              <div class="mini-bar-line"><span class="mini-lbl">Expressiveness</span><div class="mini-track"><div class="mini-fill vj" style="width:95%"></div></div><span class="mini-num">95.00%</span></div>
+              <div class="mini-bar-line"><span class="mini-lbl">Naturalness</span><div class="mini-track"><div class="mini-fill coral" style="width:1%"></div></div><span class="mini-num">0.00%</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="insight-stack">
+          <div class="insight-box hi">
+            <h4>Why One Scalar Reward Isn't Enough</h4>
+            <div class="big-stat">97.9% vs 14.8%</div>
+            <p>A rendition can be <strong>emotionally salient</strong> while sounding <strong>over-acted or exaggerated</strong> for plain text. Separate heads cleanly capture opposite perceptual judgments on the exact same audio pair.</p>
+          </div>
+          <div class="insight-box">
+            <h4>Sharp Monotonic Separation</h4>
+            <p>As happiness intensity rises from 0.4 to 1.0 against ordinary speech, the Expressiveness model climbs from <strong>90% → 100%</strong>, while the Naturalness model drops from <strong>35% → 6%</strong>.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel 4: Post-Training Gains -->
+      <div class="spot-panel" id="panel-rl">
+        <div class="chart-card">
+          <div class="chart-title">
+            <h3>Online GRPO on Qwen3-TTS-12Hz-1.7B-Base</h3>
+            <span>Human A/B Preference Win Rate (10 Raters · 150 Prompts)</span>
+          </div>
+          <div class="bar-list">
+            <div class="bar-row top">
+              <span class="bar-name">Long-form &amp; Narrative Dialogue</span>
+              <div class="bar-track"><div class="bar-fill" style="width:70.5%"></div></div>
+              <span class="bar-val">70.5%</span>
+            </div>
+            <div class="bar-row top">
+              <span class="bar-name">Difficult Phrasing</span>
+              <div class="bar-track"><div class="bar-fill" style="width:62.8%"></div></div>
+              <span class="bar-val">62.8%</span>
+            </div>
+            <div class="bar-row top">
+              <span class="bar-name">Overall Mean Win Rate (150 prompts)</span>
+              <div class="bar-track"><div class="bar-fill" style="width:59.2%"></div></div>
+              <span class="bar-val">59.2%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">Pronunciation &amp; Polyphones</span>
+              <div class="bar-track"><div class="bar-fill" style="width:57.6%"></div></div>
+              <span class="bar-val">57.6%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">Punctuation-Guided Pauses</span>
+              <div class="bar-track"><div class="bar-fill" style="width:51.6%"></div></div>
+              <span class="bar-val">51.6%</span>
+            </div>
+            <div class="bar-row">
+              <span class="bar-name">Emotional Expression</span>
+              <div class="bar-track"><div class="bar-fill" style="width:50.3%"></div></div>
+              <span class="bar-val">50.3%</span>
+            </div>
+          </div>
+        </div>
+        <div class="insight-stack">
+          <div class="insight-box hi">
+            <h4>Offline DPO on Llasa-1B (Table 10)</h4>
+            <div class="big-stat">7.54% → 1.37%</div>
+            <p>Ranking candidates with VoiceJudge naturalness reward alone slashes combined CER by <strong>81.8% relative</strong> while raising speaker similarity from <strong>0.72 → 0.74</strong>.</p>
+          </div>
+          <div class="insight-box">
+            <h4>Beyond Saturated CER / SIM</h4>
+            <p>For strong bases like Qwen3-TTS (baseline CER already <strong>0.85%</strong>), online GRPO directly optimizes perceptual naturalness — winning <strong>832 vs. 574</strong> human votes (94 ties).</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Architecture -->
+  <section class="sec" id="architecture">
+    <div class="sec-head">
+      <div>
+        <div class="sec-eyebrow">01 / Model Architecture</div>
+        <h2>Simple, audio-only, order-invariant by design</h2>
+        <p class="sec-desc">Each dimension head shares a frozen Chinese HuBERT-Base encoder and adds only 1.78M trainable parameters. Scoring waveforms independently guarantees Δ(x<sub>B</sub>, x<sub>A</sub>) = −Δ(x<sub>A</sub>, x<sub>B</sub>).</p>
+      </div>
+    </div>
+    <div class="arch-card">
+      <svg class="arch-svg" viewBox="0 0 1080 230" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="VoiceJudge architecture diagram">
+        <defs>
+          <linearGradient id="gAccent" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#2563eb"/>
+            <stop offset="100%" stop-color="#0f766e"/>
+          </linearGradient>
+          <linearGradient id="gSoft" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#f0fdfa"/>
+            <stop offset="100%" stop-color="#eff6ff"/>
+          </linearGradient>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+          </marker>
+        </defs>
+        <!-- Node 1: Input -->
+        <rect x="8" y="54" width="136" height="106" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+        <text x="76" y="88" text-anchor="middle" fill="#0f766e" font-size="10.5" font-weight="800" letter-spacing="1">AUDIO-ONLY</text>
+        <text x="76" y="112" text-anchor="middle" fill="#0c1222" font-size="14" font-weight="700">Waveform x</text>
+        <text x="76" y="134" text-anchor="middle" fill="#64748b" font-size="11.5">16 kHz Mono</text>
+        <line x1="144" y1="107" x2="174" y2="107" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+
+        <!-- Node 2: HuBERT -->
+        <rect x="178" y="42" width="174" height="130" rx="16" fill="#090e1c"/>
+        <text x="265" y="74" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="800" letter-spacing="1">FROZEN ENCODER</text>
+        <text x="265" y="102" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="700">Chinese HuBERT</text>
+        <text x="265" y="123" text-anchor="middle" fill="#cbd5e1" font-size="12">Base · Hidden States</text>
+        <rect x="206" y="136" width="118" height="22" rx="11" fill="rgba(45,212,191,0.16)"/>
+        <text x="265" y="151" text-anchor="middle" fill="#2dd4bf" font-size="11" font-weight="700">Layers 8 &amp; 12</text>
+        <line x1="352" y1="107" x2="382" y2="107" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+
+        <!-- Trainable Group Box -->
+        <rect x="386" y="18" width="470" height="178" rx="20" fill="url(#gSoft)" stroke="#14b8a6" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="621" y="40" text-anchor="middle" fill="#0f766e" font-size="11" font-weight="800" letter-spacing="1.2">DIMENSION-SPECIFIC TRAINABLE HEAD · 1,778,178 PARAMS</text>
+
+        <!-- Node 3: Layer Mixing -->
+        <rect x="404" y="58" width="128" height="114" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+        <text x="468" y="92" text-anchor="middle" fill="#0c1222" font-size="13.5" font-weight="700">Layer Fusion</text>
+        <text x="468" y="114" text-anchor="middle" fill="#334155" font-size="11.5">Learned α<tspan baseline-shift="sub" font-size="9">ℓ</tspan> Mix</text>
+        <text x="468" y="134" text-anchor="middle" fill="#64748b" font-size="11">Proj 768 → 256</text>
+        <text x="468" y="152" text-anchor="middle" fill="#64748b" font-size="11">LN · GELU · Drop</text>
+        <line x1="532" y1="115" x2="554" y2="115" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+
+        <!-- Node 4: Transformer -->
+        <rect x="558" y="58" width="132" height="114" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+        <text x="624" y="92" text-anchor="middle" fill="#0c1222" font-size="13.5" font-weight="700">Transformer</text>
+        <text x="624" y="114" text-anchor="middle" fill="#334155" font-size="11.5">2 Pre-Norm Layers</text>
+        <text x="624" y="134" text-anchor="middle" fill="#64748b" font-size="11">8 Heads · FFN 1024</text>
+        <text x="624" y="152" text-anchor="middle" fill="#64748b" font-size="11">Contextual Scoring</text>
+        <line x1="690" y1="115" x2="712" y2="115" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+
+        <!-- Node 5: Stats Pooling -->
+        <rect x="716" y="58" width="124" height="114" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+        <text x="778" y="92" text-anchor="middle" fill="#0c1222" font-size="13.5" font-weight="700">Stats Pooling</text>
+        <text x="778" y="114" text-anchor="middle" fill="#334155" font-size="11.5">Mean · Max · Std</text>
+        <text x="778" y="134" text-anchor="middle" fill="#64748b" font-size="11">Valid Frames Only</text>
+        <text x="778" y="152" text-anchor="middle" fill="#64748b" font-size="11">Linear 768 → 1</text>
+        <line x1="856" y1="107" x2="886" y2="107" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/>
+
+        <!-- Node 6: Scalar Output + BT Loss -->
+        <rect x="890" y="42" width="182" height="130" rx="16" fill="url(#gAccent)"/>
+        <text x="981" y="74" text-anchor="middle" fill="#ccfbf1" font-size="10.5" font-weight="800" letter-spacing="1">SCALAR REWARD</text>
+        <text x="981" y="104" text-anchor="middle" fill="#ffffff" font-size="18" font-weight="800">r<tspan baseline-shift="sub" font-size="12">θ</tspan>(x) ∈ ℝ</text>
+        <text x="981" y="130" text-anchor="middle" fill="#e0f2fe" font-size="11.5">Bradley–Terry Loss</text>
+        <text x="981" y="150" text-anchor="middle" fill="#ccfbf1" font-size="11" font-weight="700">Δ = r(x<tspan baseline-shift="sub" font-size="9">A</tspan>) − r(x<tspan baseline-shift="sub" font-size="9">B</tspan>)</text>
+      </svg>
+      <div class="arch-caption">
+        <span><strong>Dataset:</strong> 90,667 matched pairs (57,982 cross-system · 32,685 within-system) from OmniVoice, Qwen3-TTS, VoxCPM2, PilotTTS, dots.tts &amp; X-Voice.</span>
+        <span><strong>Training:</strong> Bradley–Terry logistic loss · AdamW (lr 5×10⁻⁵) · 3rd-rater arbitration on conflicts.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 Perceptual Dimensions -->
+  <section class="sec" id="dimensions">
+    <div class="sec-head">
+      <div>
+        <div class="sec-eyebrow">02 / Multidimensional Taxonomy</div>
+        <h2>Nine perceptual dimensions</h2>
+        <p class="sec-desc">Five general dimensions rated across all matched pairs, plus four specialized dimensions targeting fine-grained Chinese prosody and bilingual fluency.</p>
+      </div>
+    </div>
+    <div class="dim-grid">
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Naturalness</span><span class="dim-kind gen">General</span></div>
+        <p class="dim-desc">Overall human-like delivery without artificial cadence or unnatural exaggeration.</p>
+        <div class="dim-acc"><span>Overall: <b>67.35%</b></span><span>Inter: <b>76.40%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Punctuation Pauses</span><span class="dim-kind gen">General</span></div>
+        <p class="dim-desc">Natural pause durations at punctuation boundaries — neither rushed nor dragging.</p>
+        <div class="dim-acc"><span>Overall: <b>65.82%</b></span><span>Inter: <b>76.52%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Intrasentential Pauses</span><span class="dim-kind gen">General</span></div>
+        <p class="dim-desc">Coherent phrase-level breathing within clauses without abrupt word-splitting breaks.</p>
+        <div class="dim-acc"><span>Overall: <b>65.08%</b></span><span>Inter: <b>74.79%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Expressiveness</span><span class="dim-kind gen">General</span></div>
+        <p class="dim-desc">Rich intonational contour and emotional conveyance aligned with the utterance.</p>
+        <div class="dim-acc"><span>Overall: <b>63.59%</b></span><span>Inter: <b>71.86%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Intelligibility</span><span class="dim-kind gen">General</span></div>
+        <p class="dim-desc">Clear character articulation and effortless listener comprehension.</p>
+        <div class="dim-acc"><span>Overall: <b>63.48%</b></span><span>Inter: <b>73.52%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Code-Switching Naturalness</span><span class="dim-kind spec">Specialized</span></div>
+        <p class="dim-desc">Seamless pronunciation and prosodic transition between Chinese and English.</p>
+        <div class="dim-acc"><span>Overall: <b>70.10%</b></span><span>Inter: <b>76.47%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Emphasis</span><span class="dim-kind spec">Specialized</span></div>
+        <p class="dim-desc">Accurate stress placement on intended focal words and contrastive phrases.</p>
+        <div class="dim-acc"><span>Overall: <b>57.84%</b></span><span>Inter: <b>67.16%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Syllable Elision</span><span class="dim-kind spec">Specialized</span></div>
+        <p class="dim-desc">Natural colloquial syllable merging and elision without losing clarity.</p>
+        <div class="dim-acc"><span>Overall: <b>53.17%</b></span><span>Inter: <b>63.49%</b></span></div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-top"><span class="dim-name">Syllable Weakening</span><span class="dim-kind spec">Specialized</span></div>
+        <p class="dim-desc">Appropriate light-tone reduction while keeping syllables crisp and audible.</p>
+        <div class="dim-acc"><span>Overall: <b>52.90%</b></span><span>Inter: <b>60.87%</b></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Listening Studio: GRPO Qwen3-TTS -->
+  <section class="sec" id="demo">
+    <div class="sec-head">
+      <div>
+        <div class="sec-eyebrow">03 / Interactive Listening Studio</div>
+        <h2>Qwen3-TTS GRPO Audio Comparisons</h2>
+        <p class="sec-desc">Side-by-side matched utterances comparing <strong>Qwen3-TTS-12Hz-1.7B-Base</strong> against the <strong>VoiceJudge-guided GRPO</strong> checkpoint. Samples are presented in randomized order.</p>
+      </div>
+    </div>
+
+    <div class="grpo-banner">
+      <div>
+        <div class="sec-eyebrow" style="margin-bottom:4px">Online RL Post-Training · Qwen3-TTS-12Hz-1.7B-Base</div>
+        <h3>59.2% human preference — strongest on long-form dialogue &amp; hard phrasing</h3>
+        <p>Using VoiceJudge's naturalness reward for group relative policy optimization (8 candidates/prompt, 99,979 Emilia Chinese prompts, KL coef 0.01) measurably improves perceived naturalness even when baseline CER is already &lt; 0.9%.</p>
+        <div class="grpo-pills">
+          <span class="grpo-pill"><em>832</em> GRPO wins vs. 574 Base</span>
+          <span class="grpo-pill"><em>10</em> blind human raters</span>
+          <span class="grpo-pill"><em id="stat-pairs">27</em> curated comparison pairs below</span>
+        </div>
+      </div>
+      <div class="grpo-bars">
+        <div>
+          <div class="g-row-head"><span>Long-form Speech &amp; Narrative Dialogue</span><span>70.5%</span></div>
+          <div class="g-track"><div class="g-fill" style="width:70.5%"></div></div>
+        </div>
+        <div>
+          <div class="g-row-head"><span>Difficult Phrasing</span><span>62.8%</span></div>
+          <div class="g-track"><div class="g-fill" style="width:62.8%"></div></div>
+        </div>
+        <div>
+          <div class="g-row-head"><span>Overall Mean Listener Win Rate</span><span>59.2%</span></div>
+          <div class="g-track"><div class="g-fill" style="width:59.2%"></div></div>
+        </div>
+        <div>
+          <div class="g-row-head"><span>Pronunciation &amp; Polyphonic Characters</span><span>57.6%</span></div>
+          <div class="g-track"><div class="g-fill" style="width:57.6%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="studio-bar" role="region" aria-label="Listening controls">
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" type="search" placeholder="Search transcript text…" aria-label="Search transcript text">
+        <button class="search-clear" id="search-clear" type="button" aria-label="Clear search">×</button>
+      </div>
+      <div class="seg" id="speed-seg" role="group" aria-label="Playback speed">
+        <button type="button" data-rate="0.75">0.75×</button>
+        <button type="button" data-rate="1" class="active">1×</button>
+        <button type="button" data-rate="1.25">1.25×</button>
+        <button type="button" data-rate="1.5">1.5×</button>
+      </div>
+      <button class="ctrl-btn" id="blind-toggle" type="button" aria-pressed="false">Blind A/B</button>
+      <button class="ctrl-btn" id="shuffle-btn" type="button" title="Randomize order">Shuffle</button>
+      <button class="ctrl-btn" id="stop-btn" type="button">■ Stop</button>
+    </div>
+
+    <div class="studio-meta">
+      <div class="legend" id="legend">
+        <span><i class="dot"></i>Qwen3-TTS Base</span>
+        <span><i class="dot b"></i>Qwen3-TTS + VoiceJudge GRPO</span>
+      </div>
+      <span id="count" aria-live="polite"></span>
+      <span class="kbd-hints">
+        <kbd>Space</kbd> Play/Pause · <kbd>S</kbd> Switch A↔B · <kbd>Esc</kbd> Stop
+      </span>
+    </div>
+
+    <div id="gallery"></div>
+    <div id="empty" class="empty">No matching utterances found. Try a different keyword.</div>
+  </section>
+
+  <!-- BibTeX -->
+  <section class="sec">
+    <div class="cite-card">
+      <div class="cite-top">
+        <h3>Citation</h3>
+        <button class="copy-btn" id="copy-bib" type="button">Copy BibTeX</button>
+      </div>
+      <pre id="bibtex-code">@article{hu2026voicejudge,
+  title   = {VoiceJudge: Human-Aligned Reward Models for Multidimensional Speech Evaluation and Post-Training},
+  author  = {Hu, Jingbin and Hou, Wenkang and Zheng, Jianguo and Zhang, Haoyu and Zhan, Qirui and Ren, Xiaming and Yang, Zihang and Ling, Shengming and Wu, Bengu and Chang, Guirong and Sun, Yingying and Chen, Yunxiang and Liu, Houdun and Feng, Su and Xue, Liumeng and Xie, Lei},
+  year    = {2026},
+  url     = {https://aslp-lab.github.io/VoiceJudge-demo-page/}
+}</pre>
+    </div>
+  </section>
+
+  <footer>
+    <span>VoiceJudge · ASLP@NPU · Northwestern Polytechnical University</span>
+    <a href="#">Back to top ↑</a>
+  </footer>
+</main>
+
+<!-- Floating Dock Player -->
+<aside class="dock" id="dock" aria-label="Now playing">
+  <button class="dock-play" id="dock-play" type="button" aria-label="Play or pause"></button>
+  <div class="dock-info">
+    <div class="dock-top">
+      <span id="dock-num">#01</span>
+      <span>·</span>
+      <span id="dock-track">Qwen3-TTS Base</span>
+    </div>
+    <div class="dock-text" id="dock-text"></div>
+  </div>
+  <div class="dock-bar" id="dock-bar" role="slider" aria-label="Seek audio">
+    <div class="dock-fill" id="dock-fill"></div>
+  </div>
+  <span class="dock-time" id="dock-time">0:00 / 0:00</span>
+  <button class="dock-btn" id="dock-switch" type="button">Switch A ↔ B</button>
+  <button class="dock-close" id="dock-close" type="button" aria-label="Stop and close">×</button>
+</aside>
+
+<script src="samples.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
